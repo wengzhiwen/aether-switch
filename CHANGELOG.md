@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add a read-only operation-evidence helper for adapters: terminal state alone is insufficient when I/O remains open, events are unknown, ACKs are incomplete or the publisher still holds its lock. Application-specific completion and durable-result checks stay in the mode.
+- Add CPU-only temporary-fixture coverage for completed operations, active publishers, repeated event sequences, missing evidence and read-only result verification.
+
 ## 0.1.0 — 2026-10-31
 
 Initial public AetherSwitch source release.
