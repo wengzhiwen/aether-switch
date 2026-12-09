@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Import sanitized historical MiniMax-H3-Image and Qwen-Image-2.1 dual-GPU deployment guides, including the corrected CUDA-device bridge, image-content checks and untiled RGBA decoding. Operator adapters, network identities and raw outputs remain private; no new GPU validation is implied.
+- Preserve deployment lessons about native-engine host-memory sizing, transparent huge pages, memory-pressure guards, same-session quantization comparisons, client behavior and incomplete measurements.
+- Preserve context-capacity, concurrent-caller and source-client-routing lessons, plus the isolation requirements of multiple endpoints inside a legacy composite mode.
+- Preserve external-GPU lifecycle/link diagnostics, stage/helper mapping, per-instance process identity and memory-limited coexistence emulation boundaries.
+
 - Add a read-only operation-evidence helper for adapters: terminal state alone is insufficient when I/O remains open, events are unknown, ACKs are incomplete or the publisher still holds its lock. Application-specific completion and durable-result checks stay in the mode.
 - Add CPU-only temporary-fixture coverage for completed operations, active publishers, repeated event sequences, missing evidence and read-only result verification.
 - Add a standalone sanitized Strata deployment guide for Linux and two NVIDIA GPUs: pinned dependencies and model preparation, pipeline/MTP choices, historical benchmark methods and summaries, memory diagnostics, Claude Code integration and the shared lifecycle boundary.
