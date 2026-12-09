@@ -35,9 +35,10 @@ def require_versions(versions):
             raise ValueError(f"Expected {name} {expected}, found {actual}; prepare explicitly")
 
 
-def environment(directory, cfg, machine):
+def environment(directory, cfg, machine, *, context=None):
     directory = Path(directory)
-    runtime = directory.parent.parent / ".runtime" / cfg["id"]
+    runtime = Path(context["runtime"]) if context else directory.parent.parent / ".runtime" / cfg["id"]
+    gpus = context["gpu_uuids"] if context else machine["gpu"]["uuids"]
     # Called only while constructing a launch, never by status/check.
     directories = {"HF_HOME": runtime / "cache/huggingface",
                    "TORCH_HOME": runtime / "cache/torch",
@@ -50,7 +51,7 @@ def environment(directory, cfg, machine):
     env = dict(os.environ)
     env.update({key: str(value) for key, value in cfg.get("environment", {}).items()})
     env.update({key: str(value) for key, value in directories.items()})
-    env.update(CUDA_DEVICE_ORDER="PCI_BUS_ID", CUDA_VISIBLE_DEVICES=",".join(machine["gpu"]["uuids"]),
+    env.update(CUDA_DEVICE_ORDER="PCI_BUS_ID", CUDA_VISIBLE_DEVICES=",".join(gpus),
                PYTHONDONTWRITEBYTECODE="1", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                PATH=str(directory / ".venv/bin") + os.pathsep + env.get("PATH", ""))
     return env

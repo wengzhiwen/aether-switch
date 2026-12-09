@@ -11,7 +11,7 @@ Copy this outline to an operator mode's README. Keep unknowns explicit. Publish 
 ## Recipe
 
 - All models/components, existing local weight paths, quantization and required derived artifacts.
-- GPU roles or PP/TP, mapped to machine.toml GPU UUID order.
+- Supported named GPU allocations, their ordered UUIDs/aliases, per-allocation roles or PP/TP, listener ports and memory requirements. A smaller allocation needs its own prepared recipe.
 - Context, concurrency/headroom, workflows and required patches.
 
 ## Explicit preparation
@@ -22,9 +22,9 @@ Copy this outline to an operator mode's README. Keep unknowns explicit. Publish 
 
 ## Shared lifecycle
 
-Configure [control], then run `mgr register <id>` after preparing the interpreter. The five lifecycle entries must link to the shared project script; do not copy their implementation.
+Configure version 2 [control] and [allocations.<name>], then run `mgr register <id>` after preparing the interpreter. The five lifecycle entries must link to the shared project script; do not copy their implementation. Existing version 1 adapters keep whole-pool ownership until explicitly migrated.
 
-Use `start.sh` / `mgr switch <id>`, `status.sh`, `stop.sh`, `force-stop.sh`; internal launch.sh is not a public foreground bypass. Describe check/listen_ports/build_launch/probe and optional recovery behavior according to docs/controller.md.
+Use `mgr plan <id> --gpus <aliases>`, `start.sh` / `mgr switch <id>`, `status.sh`, `stop.sh`, `force-stop.sh`; internal launch.sh is not a public foreground bypass. Describe check/listen_ports/build_launch/probe and optional recovery behavior according to docs/controller.md. Version 2 hooks receive an instance context: use its immutable GPU order, runtime, settings and configuration snapshots in every hook. Separate writable paths and listeners for independent instances.
 
 ## API, data and limits
 

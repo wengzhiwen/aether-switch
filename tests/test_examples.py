@@ -33,7 +33,10 @@ class ExampleTests(unittest.TestCase):
 
     def test_vllm_build_preserves_sample_flags_and_explicit_gpu_order(self):
         adapter = self.adapter("vllm-qwen36-35b-pp2")
-        result = adapter.build_launch()
+        c = Controller(self.project)
+        mode = c.select(c.mode("vllm"), gpus=["gpu-2", "gpu-1"])
+        result = adapter.build_launch(mode.context)
+        self.assertIn("vllm-qwen36-35b-pp2--dual", result["env"]["VLLM_CACHE_ROOT"])
         argv = result["argv"]
         self.assertEqual(argv[argv.index("--pipeline-parallel-size") + 1], "2")
         self.assertEqual(argv[argv.index("--max-num-seqs") + 1], "10")

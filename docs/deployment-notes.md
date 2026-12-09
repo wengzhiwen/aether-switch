@@ -2,6 +2,14 @@
 
 These lessons come from a Linux workstation running three different GPU modes. They describe observations and boundaries, not defaults that every engine should inherit. The sanitized recipes are in `examples/`; raw operator records remain private.
 
+## GPU-scoped ownership
+
+Version 2 gives each controller instance an explicit, ordered GPU allocation. A partly overlapping old combination stops as a whole; disjoint instances retain their unit, workers and ownership. Reserve the full affected GPU union, not only the target, and check listener ownership across the host. Use UUID aliases for physical identity and keep the model's logical CUDA stage order in its recipe. See [allocations and migration](gpu-allocation.md).
+
+Legacy composite modes described below put several application endpoints inside one controller cgroup. They still reserve the whole pool and stop together; they are not automatically converted into independently managed version 2 instances. Migrate their runtime paths, credentials, listener declarations and probes deliberately.
+
+GPU independence does not reserve host RAM, CPU, disk bandwidth or a separate user-session memory-pressure budget. Native expert arenas and media offload can compete for those resources. Include concurrent host-memory headroom in adapter preflight and real workload acceptance; no GPU ownership test establishes throughput isolation.
+
 ## Storage and environment preparation
 
 Check the mounted filesystem UUID, not just whether a path exists. Keep weights on the configured model mount and environments/source/build outputs on a suitable Linux filesystem. Verify checkpoint architecture, quantization, shards and required tokenizer/native artifacts before switching. Missing files must fail rather than trigger an implicit model download.
@@ -53,7 +61,7 @@ An instance added to a mode that can be restarted alone needs its own engine ide
 
 Workers using start_new_session stay in their inherited systemd cgroup. Stop the whole cgroup and then verify process identities, NVML PID disappearance and measured idle memory. Transient NVML stale PIDs can need bounded waiting; do not reset a GPU or kill unrelated applications.
 
-A process outside the controller that takes GPU memory on a pool GPU does not disturb the mode that is running, but every later start is refused until it exits. A desktop application of the machine's user can appear at any time and with mixed-case letters in its name, so read `mgr status` for a conflict and the list of GPU compute applications immediately before stopping a running mode for a comparison; otherwise the stop succeeds, the restart is refused and the service stays down until the user closes their program. Never stop that process; report it and wait.
+A process outside the controller that takes GPU memory does not become controller-owned. In the legacy whole-pool contract it blocks every later start; in version 2 it blocks operations affecting that GPU. A desktop application can appear at any time and with mixed-case letters in its name, so read `mgr status` for conflicts immediately before stopping a running mode for a comparison; otherwise the stop can succeed and a later restart be refused. Never stop an unknown process.
 
 Port probes must match the HTTP server's SO_REUSEADDR behavior. TIME_WAIT is not a live listener. Preflight can reuse an old mode's positively identified listeners but must reject unknown listeners before interrupting it.
 
@@ -67,7 +75,7 @@ External-GPU short inference success does not establish repeated CUDA-context cr
 
 Hybrid layer splitting with auxiliary expert caches needs separate declarations for visible UUIDs, model stages and helper tiers. Adding a card to a stage list can silently request a different layer topology. Test the upstream server's resolved native arguments and final child environment with CPU fixtures, then verify runtime layer ranges, helper placement and per-request executed expert counts. Older native builds may number helper counters differently from CUDA ordinals; interpret them with the startup mapping. Include explicit benchmark warmups in API request accounting before attributing an unexpected count to another caller.
 
-For external-GPU link comparisons, keep the engine build, weight hash, GPU UUID, context, request concurrency, sampling and prompt-cache policy fixed. Capture link speed during actual work: an idle Gen1 reading can coexist with a faster loaded link. Record full-layer GPU placement separately from host file mappings and auxiliary buffers. Preserve exact requests/responses and distinguish short inference checks from long-duration stability; preflight hashing can warm the filesystem cache, so startup measurements are not automatically cold-disk measurements. Include the external GPU in the controller's configured ownership/release pool, and document that a global pool makes its presence a preflight requirement even for modes that use another subset.
+For external-GPU link comparisons, keep the engine build, weight hash, GPU UUID, context, request concurrency, sampling and prompt-cache policy fixed. Capture link speed during actual work: an idle Gen1 reading can coexist with a faster loaded link. Record full-layer GPU placement separately from host file mappings and auxiliary buffers. Preserve exact requests/responses and distinguish short inference checks from long-duration stability; preflight hashing can warm the filesystem cache, so startup measurements are not automatically cold-disk measurements. Declare the external GPU in the permitted pool and in each allocation that uses it. Legacy whole-pool preflight requires its presence even for applications using another subset; version 2 checks the selected allocation's devices.
 
 Distinguish prepared files, API readiness, model loading, real inference, client integration and production quality. Status/probes must not submit generation. A short API test does not validate full-context concurrency; an encoded alpha flag does not establish correct video alpha. A full media acceptance should decode and compare actual alpha frames and then separately evaluate visual quality.
 
