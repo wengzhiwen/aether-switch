@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a read-only operation-evidence helper for adapters: terminal state alone is insufficient when I/O remains open, events are unknown, ACKs are incomplete or the publisher still holds its lock. Application-specific completion and durable-result checks stay in the mode.
+- Add CPU-only temporary-fixture coverage for completed operations, active publishers, repeated event sequences, missing evidence and read-only result verification.
 - Add a standalone sanitized Strata deployment guide for Linux and two NVIDIA GPUs: pinned dependencies and model preparation, pipeline/MTP choices, historical benchmark methods and summaries, memory diagnostics, Claude Code integration and the shared lifecycle boundary.
 - Link the guide from both repository READMEs, deployment lessons and the disabled Strata example. No operator deployment, raw runtime evidence or application binaries are published.
 - Add the companion sanitized Strata guide for Linux on GB10-class unified memory: the per-release aarch64 engine matrix, single-GPU recipe deltas (mmap experts, PLE table in RAM, 32K prefill chunks, MTP q4/hnorm, 8 serving slots), unified-memory accounting with the controller's compute-app fallback, adapter pitfalls and historical acceptance summaries.

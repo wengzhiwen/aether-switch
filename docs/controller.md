@@ -85,6 +85,10 @@ The shared runner handles port binding with SO_REUSEADDR, umask, chdir and execv
 
 Optional `server_manager.recipe` helpers implement TOML loading, local paths, dependency/file checks, explicit cache environments and proxy-free local JSON HTTP requests. They do not know any model family or business protocol. They expect an installed `modes/<id>/` layout; copy examples there before using them.
 
+For adapters that inspect an operation ledger, `settled_operation(record_path, lock_path, terminal_states=..., event_terminal_states=..., require_io_closed=True, verify_result=...)` reads existing files under a nonblocking shared `flock`. The application must hold an exclusive lock while doing work or updating that record. Completion requires an allowed terminal state, explicit I/O closure when requested, known terminal events and an ACK count covering every event. Missing/malformed evidence or a held lock returns false. An optional adapter-owned callback verifies durable results while the lock is held; it must return literal `True`. The helper creates no files and acknowledges or resumes nothing. State names, application identity and durable-result policy remain in the adapter.
+
+An adapter may include unsettled responsibilities in its `busy` result. This does not change the switch contract: switching to another mode still interrupts old work after target preflight; the controller does not wait for a busy mode to finish.
+
 ## Status and persistence
 
 - Actual unit/cgroup/API state is authoritative. `operation.json` is progress evidence with boot ID, PID and starttime; a stale record is not treated as a running operation.
