@@ -8,7 +8,7 @@ backend = "vllm"
 path = "/srv/models/Qwen/Qwen3.6-35B-A3B-FP8"
 expected_model_type = "qwen3_5_moe"
 
-# Logical CUDA device order comes from the operator's machine.toml.
+# Logical CUDA device order comes from the selected allocation.
 
 [environment]
 # Avoid the peer-to-peer transport that hung during this host's first NCCL init.
@@ -43,9 +43,17 @@ disable_custom_all_reduce = true
 moe_backend = "triton"
 
 [control]
-version = 1
+version = 2
+default_allocation = "dual"
 interpreter = ".venv/bin/python"
 adapter = "mode.py"
 startup_timeout_seconds = 900
 check_timeout_seconds = 300
 probe_timeout_seconds = 35
+
+[allocations.dual]
+gpus = ["gpu-1", "gpu-2"]
+
+# Give an additional allocation its own listener when it runs on a disjoint GPU pair.
+# [allocations.dual.settings]
+# port = 8000

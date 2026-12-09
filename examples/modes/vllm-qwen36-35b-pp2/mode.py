@@ -3,13 +3,19 @@ import json
 from pathlib import Path
 import sysconfig
 
-from server_manager.recipe import environment, get_json, load, require_files, require_versions
+from server_manager.recipe import environment, get_json, require_files, require_versions
 
 ROOT = Path(__file__).resolve().parent
 
 
-def check():
-    _, _, cfg, machine = load(ROOT)
+def config(context):
+    cfg = context["mode_config"]
+    return {**cfg, "vllm": {**cfg["vllm"], **context["settings"]}}
+
+
+def check(context):
+    cfg = config(context)
+    machine = context["machine_config"]
     base = Path(cfg["model"]["path"])
     if not base.resolve().is_relative_to(Path(machine["storage"]["mountpoint"]).resolve()):
         raise ValueError("Model path must be inside the configured model mount")
@@ -30,21 +36,23 @@ def check():
             raise ValueError("Empty weight shard")
     require_files([ROOT / ".venv/bin/vllm"])
     require_versions({"vllm": "0.32.0"})
-    if cfg["vllm"]["pipeline_parallel_size"] != len(machine["gpu"]["uuids"]):
-        raise ValueError("This recipe assigns one pipeline stage to each configured GPU")
+    pp = cfg["vllm"]["pipeline_parallel_size"]
+    tp = cfg["vllm"]["tensor_parallel_size"]
+    if type(pp) is not int or type(tp) is not int or pp <= 0 or tp <= 0 or pp * tp != len(context["gpu_uuids"]):
+        raise ValueError("Pipeline parallel size times tensor parallel size must match the assigned GPU count")
     return {"local_shards": len(shards), "scope": "files/configuration; no model loaded"}
 
 
-def listen_ports():
-    cfg = load(ROOT)[2]
+def listen_ports(context):
+    cfg = config(context)
     return [(cfg["vllm"]["host"], cfg["vllm"]["port"])]
 
 
-def build_launch():
-    _, project, cfg, machine = load(ROOT)
-    env = environment(ROOT, cfg, machine)
+def build_launch(context):
+    cfg = config(context)
+    env = environment(ROOT, cfg, context["machine_config"], context=context)
     env.pop("VLLM_API_KEY", None)
-    env["VLLM_CACHE_ROOT"] = str(project / ".runtime" / cfg["id"] / "cache/vllm")
+    env["VLLM_CACHE_ROOT"] = str(Path(context["runtime"]) / "cache/vllm")
     # The historical cu130 recipe uses the mode-local pip CUDA SDK, if installed.
     cuda = Path(sysconfig.get_paths()["purelib"]) / "nvidia/cu13"
     if (cuda / "bin/nvcc").is_file():
@@ -56,8 +64,8 @@ def build_launch():
     return {"argv": argv, "cwd": str(ROOT), "env": env}
 
 
-def probe():
-    cfg = load(ROOT)[2]
+def probe(context):
+    cfg = config(context)
     base = f"http://127.0.0.1:{cfg['vllm']['port']}"
     # /health is an empty 200 response in this vLLM release.
     import urllib.request

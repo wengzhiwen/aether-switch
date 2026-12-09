@@ -15,6 +15,10 @@ uuids = ["GPU-REPLACE-FIRST", "GPU-REPLACE-SECOND"]
 released_memory_max_mib = 256
 release_timeout_seconds = 45
 
+[gpu.aliases]
+gpu-1 = "GPU-REPLACE-FIRST"
+gpu-2 = "GPU-REPLACE-SECOND"
+
 [lifecycle]
 stop_timeout_seconds = 5
 

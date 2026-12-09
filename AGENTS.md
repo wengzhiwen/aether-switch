@@ -6,7 +6,7 @@ Read this file before changing the project. Read `docs/controller.md` and `templ
 
 - Shared lifecycle belongs to `mgr`, `server_manager/` and `scripts/`: locking, mount identity, unit/cgroup ownership, startup/stop/force-stop, resource handoff and status.
 - Mode adapters own models, environments, PP/TP, component placement, workflows, API compatibility, authentication and readiness.
-- One mode exclusively owns the configured GPU pool, even with no resident GPU model. Switching interrupts old work after the target preflight succeeds.
+- Each running instance exclusively owns its declared GPU set, even with no resident GPU model. Instances on disjoint sets may coexist. Switching stops every overlapping old instance in full after the target preflight succeeds; unrelated instances keep running. Legacy modes without an allocation declaration retain whole-pool ownership.
 - Preserve inputs, results and logs. Never replay interrupted jobs or automatically install/download/build during normal lifecycle operations.
 - Never stop unknown processes, use broad `pkill`, reset GPUs, or restart/restore a mode after boot automatically.
 
@@ -21,7 +21,8 @@ Read this file before changing the project. Read `docs/controller.md` and `templ
 
 ## Validation and documentation
 
-- Preflight must run before stopping the old mode. Startup failure cleans only the attempted, positively identified unit and preserves logs.
+- Preflight must run before stopping any overlapping old instance. Locks cover the full affected GPU set, including all cards of each displaced combination. Ports are checked across the host; only displaced instances' listeners may be reused. Startup failure cleans only the attempted, positively identified unit and preserves logs.
+- CLI and MCP must share the controller's ownership, allocation and lifecycle checks. MCP is per host; status is read-only, accepted operations have queryable identities, and retries must not repeat a transition.
 - Status and probes are read-only: no model loading or generation tasks. Distinguish healthy, accepting requests and busy.
 - Tests must use temporary fixtures and run without operator configuration, models, GPU or a live user systemd manager.
 - Update relevant READMEs and CHANGELOG with behavior/interface changes. Shared deployment lessons belong in `docs/deployment-notes.md`; model-specific preferences stay in that example.

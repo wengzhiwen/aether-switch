@@ -2,13 +2,15 @@
 
 **一机多态，一令切换。**
 
-用于个人 Linux 推理工作站的轻量中控。把 vLLM、第三方原生推理引擎、按请求加载的媒体工作流统一为“模式”，由同一份生命周期代码管理切换。
+用于个人 Linux 推理工作站的轻量中控。选择一张 GPU 或已准备的多卡组合运行模式，让不重叠的实例继续工作；CLI 和每台机器独立的 MCP 共用同一份生命周期代码。
 
 [English](README.md) · [日常使用速查](中控使用说明.md) · [MIT 许可证](LICENSE)
 
 ## 基本行为
 
-一次只运行一个模式，独占机器配置中的 GPU。先检查目标条件，再中断旧任务、停止整个旧 cgroup、核验资源释放，最后启动目标并等待它自己的 API 就绪。
+版本 2 的每个实例独占自己声明的 GPU 集合，多个互不重叠且端口不冲突的实例可以并存。先检查目标条件，再停止与目标 GPU 重叠的旧实例、核验资源释放，最后启动目标并等待它自己的 API 就绪。不重叠的实例继续运行。旧版适配器迁移前仍按整机 GPU 池独占处理。
+
+多卡组合是一个完整实例：选择其中一张卡切换时，整个旧组合退出，其余卡空闲。例如两张 PRO 4000 在单卡 Qwen 与双卡 Strata 之间切换，可以保留单独运行在 PRO 5000 上的媒体实例。实际可选组合由已准备的配方决定。
 
 - API 空闲、显存回到基线，不代表模式已经停止。
 - 正常停止立即中断任务，默认 5 秒后清理残留；强停直接 KILL 整个受管理 cgroup。
@@ -16,7 +18,7 @@
 - 重启电脑后手动选模式，不自动启动／恢复 GPU 服务。
 - 安装依赖、准备权重和编译均为显式准备步骤，不在切换过程中运行。
 
-中控只管理生命周期。API 地址、鉴权、PP／TP、分卡方式、模型参数、工作流和业务恢复仍归各个模式。
+中控管理 GPU 分配与生命周期。模型 API 地址、鉴权、PP／TP、分卡方式、模型参数、工作流和业务恢复仍归各个模式。新增的 MCP 提供中控查询与切换工具，不改变模型推理 API。
 
 ## 首次使用
 
@@ -35,6 +37,8 @@ cp -Rn examples/modes/vllm-qwen36-35b-pp2 modes/
 
 ```bash
 ./mgr register vllm-qwen36-35b-pp2
+./mgr gpus
+./mgr plan vllm --gpus gpu-1,gpu-2
 ./mgr check vllm
 ./mgr switch vllm
 ./mgr status
@@ -63,4 +67,4 @@ Wan 样例展示适配器和接口契约，需自行提供资源 API、工作器
 
 测试命令：`python3 -B -m unittest discover -s tests -v`。测试不需要本机配置、GPU、模型或运行中的 systemd 服务。公开前运行 `python3 -B scripts/audit-public.py` 检查 Git 暂存内容。
 
-更多内容：[中控与适配器接口](docs/controller.md)、[部署经验](docs/deployment-notes.md)、[Strata：Linux + NVIDIA 双卡部署实战](docs/strata-linux-nvidia-dual-gpu.md)、[Strata：Linux + GB10 统一内存部署实战](docs/strata-linux-gb10-unified-memory.md)、[测试范围](docs/testing.md)、[贡献说明](CONTRIBUTING.md)。
+更多内容：[GPU 分配与迁移](docs/gpu-allocation.md)、[MCP 控制](docs/mcp.md)、[中控与适配器接口](docs/controller.md)、[部署经验](docs/deployment-notes.md)、[Strata：Linux + NVIDIA 双卡部署实战](docs/strata-linux-nvidia-dual-gpu.md)、[Strata：Linux + GB10 统一内存部署实战](docs/strata-linux-gb10-unified-memory.md)、历史 [MiniMax-H3-Image](docs/h3-image-deployment.md) 与 [Qwen-Image-2.1](docs/qwen-image-2.1-deployment.md) 部署记录、[测试范围](docs/testing.md)、[贡献说明](CONTRIBUTING.md)。

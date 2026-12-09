@@ -10,7 +10,10 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from server_manager.core import Controller, ManagerError, boot_id, in_group, pid_identity, write_json
+from server_manager.core import (
+    Controller, ManagerError, Systemd, UserBusUnavailable, boot_id, in_group, pid_identity,
+    user_bus_environment, write_json,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -55,13 +58,64 @@ def add_docker_mode(project, identifier="docker-test"):
     return mode
 
 
+class UserBusTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.runtime = root / str(os.getuid())
+        self.runtime.mkdir(mode=0o700)
+        self.bus = self.runtime / "bus"
+        self.enterContext(patch("server_manager.core.USER_RUNTIME_ROOT", root))
+
+    def bind_socket(self, path):
+        endpoint = self.enterContext(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+        endpoint.bind(str(path))
+        return endpoint
+
+    def test_filtered_environment_discovers_current_user_bus_read_only(self):
+        self.bind_socket(self.bus)
+        original = {"HOME": "/fixture-home", "PATH": "/fixture-bin"}
+        expected = {**original, "XDG_RUNTIME_DIR": str(self.runtime),
+                    "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + str(self.bus)}
+        with patch.dict(os.environ, original, clear=True):
+            with patch("server_manager.core.run", return_value=Mock(stdout="")) as run_user:
+                self.assertEqual(Systemd().live_names(), set())
+            self.assertEqual(dict(os.environ), original)
+        self.assertEqual(run_user.call_args.kwargs["env"], expected)
+        self.assertEqual(list(self.runtime.iterdir()), [self.bus])
+
+    def test_missing_socket_rejects_systemd_without_spawning_a_command(self):
+        with patch.dict(os.environ, {}, clear=True), patch("server_manager.core.run") as runner:
+            with self.assertRaisesRegex(UserBusUnavailable, "User systemd bus unavailable"):
+                Systemd().live_names()
+        runner.assert_not_called()
+        self.assertFalse(self.bus.exists())
+
+    def test_regular_or_symlinked_endpoint_is_not_discovered(self):
+        self.bus.touch()
+        self.assertEqual(user_bus_environment({}), {})
+        self.bus.unlink()
+        outside = self.runtime.parent / "different-socket"
+        self.bind_socket(outside)
+        self.bus.symlink_to(outside)
+        self.assertEqual(user_bus_environment({}), {})
+
+    def test_explicit_session_variables_keep_operator_endpoint(self):
+        self.bind_socket(self.bus)
+        for explicit in ({"XDG_RUNTIME_DIR": "/fixture-session"},
+                         {"DBUS_SESSION_BUS_ADDRESS": "unix:abstract=fixture-custom"},
+                         {"XDG_RUNTIME_DIR": "/fixture-session",
+                          "DBUS_SESSION_BUS_ADDRESS": "unix:abstract=fixture-custom"}):
+            self.assertEqual(user_bus_environment(explicit), explicit)
+
+
 class ControllerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.project = make_project(self.temp.name)
         self.controller = Controller(self.project, backend=Mock())
-        self.a = self.controller.mode("1")
+        self.controller.backend.live_names.return_value = set()
+        self.a = self.controller.mode("2")
         self.b = self.controller.mode("3")
         self.a.runtime = self.controller.state / "a"
         self.b.runtime = self.controller.state / "b"
@@ -87,7 +141,7 @@ class ControllerTests(unittest.TestCase):
     def test_unknown_gpu_is_rejected_before_any_stop(self):
         c = self.controller
         c.inventory = Mock(return_value=[(self.a, self.live(self.a))])
-        c.compute = Mock(return_value=[{"cgroup": "/unrelated", "pid": 123, "gpu": "test"}])
+        c.compute = Mock(return_value=[{"cgroup": "/unrelated", "pid": 123, "gpu": self.a.gpus[0]}])
         c.stop_one = Mock()
         with self.assertRaisesRegex(ManagerError, "Unmanaged GPU"):
             c.switch(self.b)
@@ -108,10 +162,12 @@ class ControllerTests(unittest.TestCase):
         order = []
         c.inventory = Mock(return_value=[(self.a, self.live(self.a))])
         c.assert_no_unknown_compute = Mock()
-        c.check = Mock(side_effect=lambda _: order.append("check"))
+        c.check = Mock(side_effect=lambda _: order.append("check") or {"listen_ports": []})
+        c.adapter = Mock(return_value={"listen_ports": []})
         c.stop_one = Mock(side_effect=lambda *_, **__: order.append("stop"))
-        c.wait_idle = Mock(side_effect=lambda: order.append("idle"))
-        def start(*_):
+        c.wait_idle = Mock(side_effect=lambda _: order.append("idle"))
+        def start(mode, nonce, stop_seconds, attempt):
+            c.backend.show.return_value = {**self.live(self.b), "Description": attempt}
             self.assertTrue((c.state / "grants" / (self.b.id + ".json")).exists())
             order.append("start")
         c.backend.start.side_effect = start
@@ -125,25 +181,35 @@ class ControllerTests(unittest.TestCase):
         c = self.controller
         c.inventory = Mock(return_value=[])
         c.assert_no_unknown_compute = Mock()
-        c.check = Mock()
+        c.check = Mock(return_value={"listen_ports": []})
+        c.adapter = Mock(return_value={"listen_ports": []})
         c.wait_idle = Mock()
         c.stop_one = Mock()
-        c.backend.start.side_effect = ManagerError("exec failure")
-        c.backend.show.return_value = {"ActiveState": "failed"}
+
+        def fail(mode, nonce, seconds, attempt):
+            c.backend.show.return_value = {**self.live(mode), "ActiveState": "failed", "Description": attempt}
+            raise ManagerError("exec failure")
+
+        c.backend.start.side_effect = fail
         with self.assertRaisesRegex(ManagerError, "exec failure"):
             c.switch(self.b)
-        c.stop_one.assert_called_once_with(self.b, force=True, expected=None)
+        c.stop_one.assert_called_once_with(self.b, force=True, expected="original")
         self.assertEqual(c.backend.start.call_count, 1)
 
     def test_cli_interruption_during_start_cleans_target(self):
         c = self.controller
         c.inventory = Mock(return_value=[])
         c.assert_no_unknown_compute = Mock()
-        c.check = Mock()
+        c.check = Mock(return_value={"listen_ports": []})
+        c.adapter = Mock(return_value={"listen_ports": []})
         c.wait_idle = Mock()
         c.stop_one = Mock()
-        c.backend.start.side_effect = KeyboardInterrupt()
-        c.backend.show.return_value = {"ActiveState": "active"}
+
+        def interrupt(mode, nonce, seconds, attempt):
+            c.backend.show.return_value = {**self.live(mode), "Description": attempt}
+            raise KeyboardInterrupt()
+
+        c.backend.start.side_effect = interrupt
         with self.assertRaises(KeyboardInterrupt):
             c.switch(self.b)
         c.stop_one.assert_called_once()
@@ -176,7 +242,7 @@ class ControllerTests(unittest.TestCase):
         c.compute = Mock(return_value=[])
         with patch("server_manager.core.cgroup_pids", return_value=[]), patch("server_manager.core.cgroup_empty", return_value=True):
             result = c.stop_one(self.b, force=True)
-        c.backend.stop.assert_called_once_with(self.b, True)
+        c.backend.stop.assert_called_once_with(self.b, True, "original")
         self.assertTrue(result["forced"])
         self.assertEqual(result["exit_status"], "9")
 
@@ -227,6 +293,7 @@ class TimespanAndUnifiedMemoryTests(ControllerTests):
     def test_na_memory_fields_fall_back_to_compute_app_sums(self):
         c = self.controller
         c.machine["gpu"]["uuids"] = ["GPU-X"]
+        c.machine["gpu"].pop("aliases")
         c.machine["gpu"]["memory_total_mib"] = 131072
         c.compute = Mock(return_value=[{"gpu": "GPU-X", "used_mib": 400}, {"gpu": "GPU-X", "used_mib": 100},
                                        {"gpu": "GPU-OTHER", "used_mib": 50}])
@@ -266,8 +333,8 @@ class DockerModeTests(unittest.TestCase):
         c.compute = Mock(return_value=[])
         with patch("server_manager.core.cgroup_pids", return_value=[]), patch("server_manager.core.cgroup_empty", return_value=True):
             result = c.stop_one(self.m)
-        c.backend.stop.assert_called_once_with(self.m, False)
-        c.backend.docker_remove.assert_called_once_with(self.m)
+        c.backend.stop.assert_called_once_with(self.m, False, "original")
+        c.backend.docker_remove.assert_called_once_with("abc123def456")
         self.assertTrue(result["container_removed"])
         self.assertEqual(result["exit_status"], "137")
 
@@ -289,20 +356,22 @@ class DockerModeTests(unittest.TestCase):
         c.compute = Mock(return_value=[])
         result = c.stop_one(self.m)
         c.backend.stop.assert_not_called()
-        c.backend.docker_remove.assert_called_once_with(self.m)
+        c.backend.docker_remove.assert_called_once_with("abc123def456")
         self.assertTrue(result["stopped"])
         self.assertNotIn("already_stopped", result)
 
-    def test_declared_port_of_old_docker_mode_is_reusable(self):
+    def test_published_port_of_owned_docker_container_is_reusable(self):
         c = self.controller
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             listener.listen()
             port = listener.getsockname()[1]
             c.inventory = Mock(return_value=[(self.m, self.live(self.m))])
+            container = self.running_container()
+            c.backend.docker_state.return_value = {**container, "ports": [("127.0.0.1", port)]}
+            c.preflight_ports([("127.0.0.1", port)])
+            c.backend.docker_state.return_value = {**container, "ports": []}
             c.adapter = Mock(return_value={"listen_ports": [("127.0.0.1", port)]})
-            c.preflight_ports([("127.0.0.1", port)])  # owned by the identified old docker mode
-            c.adapter = Mock(return_value={"listen_ports": [("127.0.0.1", port + 1)]})
             with self.assertRaisesRegex(ManagerError, "before stopping old mode"):
                 c.preflight_ports([("127.0.0.1", port)])
 
@@ -310,10 +379,10 @@ class DockerModeTests(unittest.TestCase):
         c = self.controller
         live = [(self.m, self.live(self.m))]
         c.backend.docker_state.return_value = self.running_container()
-        c.compute = Mock(return_value=[{"gpu": "GPU-X", "pid": 9, "used_mib": 1, "name": "vllm",
+        c.compute = Mock(return_value=[{"gpu": self.m.gpus[0], "pid": 9, "used_mib": 1, "name": "vllm",
                                         "cgroup": "/system.slice/docker-abc123def456.scope/vllm"}])
         c.assert_no_unknown_compute(live)
-        c.compute = Mock(return_value=[{"gpu": "GPU-X", "pid": 9, "used_mib": 1, "name": "other",
+        c.compute = Mock(return_value=[{"gpu": self.m.gpus[0], "pid": 9, "used_mib": 1, "name": "other",
                                         "cgroup": "/system.slice/docker-OTHER.scope/worker"}])
         with self.assertRaisesRegex(ManagerError, "Unmanaged GPU"):
             c.assert_no_unknown_compute(live)

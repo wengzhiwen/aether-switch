@@ -12,7 +12,23 @@ Unit tests create temporary projects from public example files, with disposable 
 
 Coverage includes target-check failure preserving an old mode, unknown GPU/port conflicts, same-mode idempotence, switch order, launch grants, failed start and CLI interruption cleanup, invocation/ownership checks, force-stop routing, lock competition, stale boot records, status during a lock, disabled examples, recipe construction and the workflow busy/health contract. These tests do not prove driver behavior or actual GPU inference.
 
-GitHub Actions runs the suite on Python 3.11, 3.12 and 3.14. Local checks and configured CI are distinct from a completed remote CI result.
+Version 2 fixtures use three synthetic UUIDs and prepared single-/dual-card allocations. They cover disjoint instances of one recipe, ordered CUDA mapping, whole-combination displacement, partial-GPU status/stop selection, explicit multi-owner stops, retained-instance port conflicts, stale plans and failure cleanup that leaves unrelated instances running. Separate processes compete for real file locks; no real GPU or user systemd manager is involved. The shared runner is also executed as a child process to check frozen context and independent runtime paths.
+
+Operation fixtures check persisted idempotency receipts, conflicting retries, dead/zombie worker identity and reservation races before a binding is published. Docker fixtures check canonical instance/GPU launch declarations, container replacement and ownership evidence rather than launching Docker.
+
+## Optional MCP integration tests
+
+Prepare the optional environment explicitly, then run the same suite:
+
+```bash
+uv venv .local/mcp/.venv --python 3.12
+uv pip install --python .local/mcp/.venv/bin/python -r requirements-mcp.txt
+.local/mcp/.venv/bin/python -B -m unittest discover -s tests -v
+```
+
+Without that SDK, only its transport tests are skipped; controller tests remain independent of pip dependencies. With the pinned SDK, tests launch real stdio and loopback HTTP servers and SDK clients, covering current and legacy protocol negotiation, Host/Origin checks, permission tiers and a timeout between operation acceptance and its response. Retrying must return the same operation rather than repeat a transition. Fake host commands keep these integrations independent of operator services and GPU state.
+
+GitHub Actions runs the standard-library suite on Python 3.11, 3.12 and 3.14, with a separate Python 3.12 SDK integration job. Local checks and configured CI are distinct from a completed remote CI result. A read-only check against an operator's real host establishes status/ownership compatibility only; it does not establish new model placement or concurrent inference acceptance.
 
 ## Original deployment provenance
 
